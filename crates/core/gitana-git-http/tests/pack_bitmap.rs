@@ -16,7 +16,9 @@ use gitana_object_store::ObjectStore;
 use gitana_repository::{FileMode, Repository, TreeBuildEntry};
 
 fn repo() -> Repository<MemoryFileStore, Sha256> {
-	Repository::new(ObjectStore::<_, Sha256>::new(MemoryFileStore::new()))
+	Repository::new(
+		ObjectStore::<_, Sha256>::new(MemoryFileStore::new()).with_precious_objects(false),
+	)
 }
 
 /// Add commit `i` on `main`: a new distinct file appended to `entries`, committed on `HEAD`.

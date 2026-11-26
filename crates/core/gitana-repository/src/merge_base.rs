@@ -167,7 +167,8 @@ mod tests {
 	type Repo = Repository<MemoryFileStore, Sha256>;
 
 	async fn new_repo() -> (Repo, ObjectId<Sha256>) {
-		let repo = Repository::new(ObjectStore::new(MemoryFileStore::new()));
+		let repo =
+			Repository::new(ObjectStore::new(MemoryFileStore::new()).with_precious_objects(false));
 		let tree = repo.write_tree(&[]).await.unwrap();
 		(repo, tree)
 	}

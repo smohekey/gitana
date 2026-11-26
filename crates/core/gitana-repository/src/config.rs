@@ -16,6 +16,10 @@ pub struct Config {
 	pub repository_format_version: u32,
 	/// `extensions.objectformat` (`sha1` / `sha256`).
 	pub object_format: String,
+	/// `extensions.preciousObjects`, where git honours it (format version 0 or 1): the repository's
+	/// objects must never be deleted, so pruning and repacking are refused (see
+	/// `ObjectStore::with_precious_objects`).
+	pub precious_objects: bool,
 }
 
 impl Config {
@@ -26,6 +30,7 @@ impl Config {
 			// classic version-0 layout with no objectformat extension.
 			repository_format_version: if H::NAME == "sha256" { 1 } else { 0 },
 			object_format: H::NAME.to_owned(),
+			precious_objects: false,
 		}
 	}
 
@@ -34,6 +39,7 @@ impl Config {
 		Config {
 			repository_format_version: 1,
 			object_format: "sha256".to_owned(),
+			precious_objects: false,
 		}
 	}
 
@@ -42,6 +48,7 @@ impl Config {
 		Config {
 			repository_format_version: 0,
 			object_format: "sha1".to_owned(),
+			precious_objects: false,
 		}
 	}
 
@@ -75,6 +82,10 @@ impl Config {
 				"objectformat",
 				&self.object_format,
 			);
+		}
+		// git honours `preciousObjects` at version 0 as well as 1.
+		if self.precious_objects {
+			set(&mut config, "extensions", None, "preciousObjects", "true");
 		}
 		config.render()
 	}
@@ -141,9 +152,16 @@ impl Config {
 			},
 			_ => "sha1",
 		};
+		let precious_objects = matches!(version, Some(0 | 1))
+			&& config
+				.get_bool("extensions", None, "preciousobjects")
+				.ok()
+				.flatten()
+				== Some(true);
 		Ok(Config {
 			repository_format_version: if version == Some(1) { 1 } else { 0 },
 			object_format: object_format.to_owned(),
+			precious_objects,
 		})
 	}
 }
@@ -328,6 +346,18 @@ mod tests {
 	}
 
 	#[test]
+	fn precious_objects_round_trips_through_render() {
+		for base in [Config::sha256(), Config::sha1()] {
+			let precious = Config {
+				precious_objects: true,
+				..base
+			};
+			let parsed = Config::parse(&precious.render()).expect("parse");
+			assert_eq!(parsed, precious, "{}", precious.render());
+		}
+	}
+
+	#[test]
 	fn for_algorithm_matches_the_named_constructors() {
 		assert_eq!(Config::for_algorithm::<Sha256>(), Config::sha256());
 		assert_eq!(Config::for_algorithm::<Sha1>(), Config::sha1());
@@ -463,6 +493,31 @@ mod tests {
 				);
 			}
 		}
+	}
+
+	/// git honours `preciousObjects` at version 0 and 1, not with no version or a negative one (measured
+	/// with `git prune`).
+	#[test]
+	fn precious_objects_is_read_where_git_honours_it() {
+		for (version, value, precious) in [
+			(Some("1"), "true", true),
+			(Some("0"), "true", true),
+			(Some("1"), "false", false),
+			(None, "true", false),
+			(Some("-1"), "true", false),
+		] {
+			let text = with_extensions(version, &format!("preciousObjects = {value}"));
+			assert_eq!(
+				Config::parse(&text).unwrap().precious_objects,
+				precious,
+				"version {version:?}, {value}"
+			);
+		}
+		assert!(
+			!Config::parse("[core]\n\trepositoryformatversion = 1\n")
+				.unwrap()
+				.precious_objects
+		);
 	}
 
 	#[test]

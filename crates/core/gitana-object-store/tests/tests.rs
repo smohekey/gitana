@@ -85,7 +85,7 @@ fn shrinking_delta_objects() -> Vec<PackedObject<Sha256>> {
 }
 
 async fn stored_pack_files(objects: &[PackedObject<Sha256>]) -> Vec<(String, Vec<u8>)> {
-	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new());
+	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new()).with_precious_objects(false);
 	store
 		.write_pack(encode_pack(objects))
 		.await
@@ -133,7 +133,8 @@ async fn bounded_read_during_pack_replacement(
 		.1
 		.len() as u64;
 
-	let store = ObjectStore::<_, Sha256>::new(DisappearingLooseFileStore::new());
+	let store =
+		ObjectStore::<_, Sha256>::new(DisappearingLooseFileStore::new()).with_precious_objects(false);
 	store
 		.write_pack(encode_pack(std::slice::from_ref(&target)))
 		.await
@@ -193,7 +194,7 @@ async fn bounded_read_during_pack_replacement(
 #[tokio::test]
 async fn reads_every_object_in_a_stored_pack() {
 	let objects = sample_graph();
-	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new());
+	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new()).with_precious_objects(false);
 	store
 		.write_pack(encode_pack(&objects))
 		.await
@@ -213,7 +214,7 @@ async fn reads_every_object_in_a_stored_pack() {
 #[tokio::test]
 async fn bounded_read_supports_loose_and_packed_objects() {
 	let objects = sample_graph();
-	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new());
+	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new()).with_precious_objects(false);
 	let loose_id = store
 		.write_object(ObjectKind::Blob, b"bounded loose")
 		.await
@@ -245,7 +246,8 @@ async fn bounded_read_supports_loose_and_packed_objects() {
 async fn bounded_read_retries_packed_when_loose_disappears_after_sizing() {
 	let payload = b"moves during a bounded read".to_vec();
 	let id = ObjectId::<Sha256>::compute(ObjectKind::Blob, &payload);
-	let store = ObjectStore::<_, Sha256>::new(DisappearingLooseFileStore::new());
+	let store =
+		ObjectStore::<_, Sha256>::new(DisappearingLooseFileStore::new()).with_precious_objects(false);
 	store
 		.write_object(ObjectKind::Blob, &payload)
 		.await
@@ -339,7 +341,7 @@ async fn bounded_pack_retries_preserve_pack_and_index_budgets() {
 
 #[tokio::test]
 async fn bounded_loose_read_enforces_object_and_backing_limits() {
-	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new());
+	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new()).with_precious_objects(false);
 	let id = store
 		.write_object(ObjectKind::Blob, b"bounded loose")
 		.await
@@ -375,7 +377,7 @@ async fn bounded_loose_read_enforces_object_and_backing_limits() {
 #[tokio::test]
 async fn bounded_packed_read_enforces_index_backing_and_pack_limits() {
 	let objects = sample_graph();
-	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new());
+	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new()).with_precious_objects(false);
 	store
 		.write_pack(encode_pack(&objects))
 		.await
@@ -412,7 +414,7 @@ async fn bounded_packed_read_enforces_index_backing_and_pack_limits() {
 
 #[tokio::test]
 async fn bounded_pack_listing_exhaustion_is_a_pack_count_limit() {
-	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new());
+	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new()).with_precious_objects(false);
 	for index in 0..5 {
 		store
 			.file_store()
@@ -440,7 +442,7 @@ async fn bounded_packed_base_enforces_object_limit_before_inflating() {
 		kind: ObjectKind::Blob,
 		data: payload,
 	};
-	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new());
+	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new()).with_precious_objects(false);
 	store
 		.write_pack(encode_pack(std::slice::from_ref(&object)))
 		.await
@@ -460,7 +462,7 @@ async fn bounded_packed_base_enforces_object_limit_before_inflating() {
 async fn bounded_packed_read_rejects_delta_depth_before_inflating() {
 	let objects = shrinking_delta_objects();
 	let target = &objects[1];
-	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new());
+	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new()).with_precious_objects(false);
 	store
 		.write_pack(encode_pack(&objects))
 		.await
@@ -479,7 +481,7 @@ async fn bounded_packed_read_rejects_delta_depth_before_inflating() {
 #[tokio::test]
 async fn bounded_packed_read_requires_indexes_and_limits_delta_depth() {
 	let objects = sample_graph();
-	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new());
+	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new()).with_precious_objects(false);
 	store
 		.write_pack(encode_pack(&objects))
 		.await
@@ -534,7 +536,7 @@ async fn bounded_packed_read_allows_a_delta_base_larger_than_the_target() {
 	let base_len = objects[0].data.len() as u64;
 	let target = &objects[1];
 	let target_len = target.data.len() as u64;
-	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new());
+	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new()).with_precious_objects(false);
 	store
 		.write_pack(encode_pack(&objects))
 		.await
@@ -578,7 +580,7 @@ async fn bounded_packed_read_reports_the_configured_expanded_limit() {
 	let base_len = objects[0].data.len() as u64;
 	let target = &objects[1];
 	let target_len = target.data.len() as u64;
-	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new());
+	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new()).with_precious_objects(false);
 	store
 		.write_pack(encode_pack(&objects))
 		.await
@@ -613,7 +615,7 @@ async fn bounded_packed_read_reports_the_configured_expanded_limit() {
 #[tokio::test]
 async fn reports_the_verified_loose_or_pack_pair_backing_an_object() {
 	let objects = sample_graph();
-	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new());
+	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new()).with_precious_objects(false);
 	store
 		.write_pack(encode_pack(&objects))
 		.await
@@ -649,7 +651,7 @@ async fn reports_the_verified_loose_or_pack_pair_backing_an_object() {
 
 #[tokio::test]
 async fn write_pack_writes_an_idx_sidecar() {
-	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new());
+	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new()).with_precious_objects(false);
 	store
 		.write_pack(encode_pack(&sample_graph()))
 		.await
@@ -676,7 +678,7 @@ async fn reads_when_the_idx_sidecar_is_missing() {
 	// rebuilds the index by decoding the pack once. `write_pack` populates no cache, and we
 	// delete the sidecar before the first read, so the read genuinely exercises the fallback.
 	let objects = sample_graph();
-	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new());
+	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new()).with_precious_objects(false);
 	store
 		.write_pack(encode_pack(&objects))
 		.await
@@ -717,7 +719,7 @@ async fn reads_when_the_idx_sidecar_is_missing() {
 
 #[tokio::test]
 async fn an_unknown_object_is_not_found() {
-	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new());
+	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new()).with_precious_objects(false);
 	store
 		.write_pack(encode_pack(&sample_graph()))
 		.await
@@ -752,7 +754,7 @@ fn pack_count(paths: &[String]) -> usize {
 #[tokio::test]
 async fn repack_consolidates_loose_and_packed_objects() {
 	let objects = sample_graph();
-	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new());
+	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new()).with_precious_objects(false);
 	store
 		.write_pack(encode_pack(&objects))
 		.await
@@ -812,7 +814,7 @@ async fn repack_consolidates_loose_and_packed_objects() {
 
 #[tokio::test]
 async fn repack_of_a_single_pack_is_a_noop() {
-	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new());
+	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new()).with_precious_objects(false);
 	store
 		.write_pack(encode_pack(&sample_graph()))
 		.await
@@ -822,7 +824,7 @@ async fn repack_of_a_single_pack_is_a_noop() {
 
 #[tokio::test]
 async fn repack_packs_loose_only_stores() {
-	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new());
+	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new()).with_precious_objects(false);
 	let a = store
 		.write_object(ObjectKind::Blob, b"one")
 		.await
@@ -893,7 +895,7 @@ async fn new_packs_were_durable_before_sources_were_deleted(
 #[tokio::test]
 async fn repack_makes_new_packs_durable_before_deleting_sources() {
 	let files = RecordingFileStore::new();
-	let store = ObjectStore::<_, Sha256>::new(files.shared_handle());
+	let store = ObjectStore::<_, Sha256>::new(files.shared_handle()).with_precious_objects(false);
 	store
 		.write_object(ObjectKind::Blob, b"one")
 		.await
@@ -915,7 +917,7 @@ async fn repack_makes_new_packs_durable_before_deleting_sources() {
 #[tokio::test]
 async fn geometric_repack_makes_new_packs_durable_before_deleting_sources() {
 	let files = RecordingFileStore::new();
-	let store = ObjectStore::<_, Sha256>::new(files.shared_handle());
+	let store = ObjectStore::<_, Sha256>::new(files.shared_handle()).with_precious_objects(false);
 	store
 		.write_object(ObjectKind::Blob, b"one")
 		.await
@@ -946,7 +948,7 @@ async fn repack_regenerates_a_missing_pack_index() {
 	// A single pack with no `.idx` is readable by our fallback but not by stock git, so repack
 	// must not treat it as a no-op — it regenerates the sidecar.
 	let objects = sample_graph();
-	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new());
+	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new()).with_precious_objects(false);
 	store
 		.write_pack(encode_pack(&objects))
 		.await
@@ -989,7 +991,7 @@ async fn repack_regenerates_a_missing_pack_index() {
 
 #[tokio::test]
 async fn prune_loose_deletes_only_objects_absent_from_keep() {
-	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new());
+	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new()).with_precious_objects(false);
 	let keep_a = store
 		.write_object(ObjectKind::Blob, b"keep a")
 		.await
@@ -1032,7 +1034,7 @@ async fn prune_loose_deletes_only_objects_absent_from_keep() {
 
 #[tokio::test]
 async fn prune_loose_with_empty_keep_removes_all_loose() {
-	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new());
+	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new()).with_precious_objects(false);
 	for content in [b"one".as_slice(), b"two", b"three"] {
 		store
 			.write_object(ObjectKind::Blob, content)
@@ -1048,7 +1050,7 @@ async fn prune_loose_with_empty_keep_removes_all_loose() {
 async fn prune_loose_leaves_packed_objects_untouched() {
 	// prune only deletes loose objects; a packed object absent from `keep` must survive.
 	let objects = sample_graph();
-	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new());
+	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new()).with_precious_objects(false);
 	store
 		.write_pack(encode_pack(&objects))
 		.await
@@ -1081,7 +1083,7 @@ fn incompressible(seed: u64, len: usize) -> Vec<u8> {
 
 #[tokio::test]
 async fn repack_splits_into_size_bounded_packs() {
-	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new());
+	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new()).with_precious_objects(false);
 	let mut ids = Vec::new();
 	let mut contents = Vec::new();
 	for seed in 1..=6u64 {
@@ -1148,7 +1150,7 @@ async fn repack_splits_into_size_bounded_packs() {
 
 #[tokio::test]
 async fn repack_with_a_large_limit_makes_one_pack() {
-	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new());
+	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new()).with_precious_objects(false);
 	for seed in 1..=4u64 {
 		store
 			.write_object(ObjectKind::Blob, &incompressible(seed, 100 * 1024))
@@ -1167,7 +1169,7 @@ async fn repack_with_a_large_limit_makes_one_pack() {
 async fn repack_splits_an_existing_oversized_pack() {
 	// A single already-indexed pack that exceeds a (newly set, smaller) limit must be re-split,
 	// not skipped as a no-op.
-	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new());
+	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new()).with_precious_objects(false);
 	let objects: Vec<PackedObject<Sha256>> = (1..=6u64)
 		.map(|seed| {
 			let data = incompressible(seed, 200 * 1024);
@@ -1216,7 +1218,7 @@ async fn repack_splits_an_existing_oversized_pack() {
 async fn repack_consolidates_multiple_small_packs_into_one() {
 	// Several small packs (no loose) that fit within the limit must be consolidated into one, not
 	// treated as a no-op just because each is individually within the limit.
-	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new());
+	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new()).with_precious_objects(false);
 	let mut all = Vec::new();
 	for group in 0..3u64 {
 		let objects: Vec<PackedObject<Sha256>> = (0..2u64)
@@ -1291,7 +1293,7 @@ async fn loose_blobs(store: &ObjectStore<MemoryFileStore, Sha256>) -> Vec<Object
 
 #[tokio::test]
 async fn repack_writes_then_clears_the_multi_pack_index() {
-	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new());
+	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new()).with_precious_objects(false);
 	let ids = loose_blobs(&store).await;
 
 	// A split (multiple packs) writes a MIDX; every object still reads (through it).
@@ -1336,7 +1338,7 @@ async fn repack_writes_then_clears_the_multi_pack_index() {
 
 #[tokio::test]
 async fn finds_an_object_in_a_pack_added_after_the_midx() {
-	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new());
+	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new()).with_precious_objects(false);
 	let midx_ids = loose_blobs(&store).await;
 	store
 		.repack(512 * 1024)
@@ -1368,7 +1370,7 @@ async fn finds_an_object_in_a_pack_added_after_the_midx() {
 
 #[tokio::test]
 async fn a_stale_midx_whose_packs_are_gone_is_ignored() {
-	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new());
+	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new()).with_precious_objects(false);
 	let ids = loose_blobs(&store).await;
 	store
 		.repack(512 * 1024)
@@ -1422,7 +1424,7 @@ fn hex(bytes: &[u8]) -> String {
 
 #[tokio::test]
 async fn repack_geometric_keeps_the_large_pack() {
-	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new());
+	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new()).with_precious_objects(false);
 
 	// One large pack (20 objects) and two small packs (2 each), all disjoint, plus a little loose.
 	let big: Vec<PackedObject<Sha256>> = (0..20u64).map(|i| blob(1000 + i)).collect();
@@ -1488,7 +1490,7 @@ async fn repack_geometric_keeps_the_large_pack() {
 async fn repack_geometric_rewrites_a_kept_pack_missing_its_idx() {
 	// A would-be-kept large pack whose `.idx` is gone must not be left in place (stock git needs
 	// the sidecar); it is rolled into the batch and rewritten with a fresh `.idx`.
-	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new());
+	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new()).with_precious_objects(false);
 	let big: Vec<PackedObject<Sha256>> = (0..20u64).map(|i| blob(1000 + i)).collect();
 	let small: Vec<PackedObject<Sha256>> = (0..2u64).map(|i| blob(2000 + i)).collect();
 	let big_pack = encode_pack(&big);
@@ -1542,7 +1544,7 @@ async fn repack_geometric_folds_loose_weight_into_the_split() {
 	// A lone pack is "already geometric" on its own, but enough loose objects beside it must pull it
 	// into the batch — otherwise gc would write a second same-sized pack and leave a non-geometric
 	// layout. With a 20-object pack and 20 loose, the split rolls both up (nothing kept).
-	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new());
+	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new()).with_precious_objects(false);
 	let packed: Vec<PackedObject<Sha256>> = (0..20u64).map(|i| blob(1000 + i)).collect();
 	store.write_pack(encode_pack(&packed)).await.expect("write");
 	let mut loose = Vec::new();
@@ -1585,7 +1587,7 @@ async fn repack_geometric_rebuilds_a_missing_midx_on_a_noop() {
 	// Two packs already in geometric progression (20 and 2 objects) written directly, so no MIDX
 	// exists. A geometric repack does no repacking, but the maintenance command must still leave a
 	// correct MIDX behind rather than skipping it on the no-op path.
-	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new());
+	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new()).with_precious_objects(false);
 	let big: Vec<PackedObject<Sha256>> = (0..20u64).map(|i| blob(1000 + i)).collect();
 	let small: Vec<PackedObject<Sha256>> = (0..2u64).map(|i| blob(2000 + i)).collect();
 	store.write_pack(encode_pack(&big)).await.expect("big");
@@ -1635,7 +1637,7 @@ async fn repack_geometric_rebuilds_a_missing_midx_on_a_noop() {
 #[tokio::test]
 async fn write_reachability_bitmap_is_read_back_by_our_reader() {
 	// A tiny history: blob <- tree <- commit c1 <- commit c2 (reusing c1's tree).
-	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new());
+	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new()).with_precious_objects(false);
 	let blob = store
 		.write_object(ObjectKind::Blob, b"hello\n")
 		.await
@@ -1772,7 +1774,7 @@ async fn write_reachability_bitmap_is_read_back_by_our_reader() {
 #[tokio::test]
 async fn write_reachability_bitmap_skips_a_loose_selected_commit() {
 	// c1 is packed; c2 is a still-loose ref tip. Bitmapping must cover c1 and skip c2, not fail.
-	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new());
+	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new()).with_precious_objects(false);
 	let blob = store.write_object(ObjectKind::Blob, b"x\n").await.unwrap();
 	let tree = store
 		.write_object(
@@ -1858,7 +1860,7 @@ fn longest_shared_hex_prefix(
 
 #[tokio::test]
 async fn find_by_prefix_finds_loose_and_packed_objects() {
-	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new());
+	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new()).with_precious_objects(false);
 	let packed = sample_graph();
 	store
 		.write_pack(encode_pack(&packed))
@@ -1891,7 +1893,7 @@ async fn find_by_prefix_finds_loose_and_packed_objects() {
 
 #[tokio::test]
 async fn find_by_prefix_dedups_an_object_that_is_both_loose_and_packed() {
-	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new());
+	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new()).with_precious_objects(false);
 	let data = b"stored twice".to_vec();
 	let id = ObjectId::<Sha256>::compute(ObjectKind::Blob, &data);
 
@@ -1923,7 +1925,7 @@ async fn find_by_prefix_dedups_an_object_that_is_both_loose_and_packed() {
 async fn find_by_prefix_spans_a_multi_pack_index() {
 	// 1.2 MiB of incompressible blobs under a 512 KiB limit splits into several packs, which a
 	// repack covers with a multi-pack-index. Prefix resolution must consult it.
-	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new());
+	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new()).with_precious_objects(false);
 	let mut ids = Vec::new();
 	for seed in 1..=6u64 {
 		ids.push(
@@ -1968,7 +1970,7 @@ async fn find_by_prefix_spans_a_multi_pack_index() {
 async fn find_by_prefix_reports_every_ambiguous_match() {
 	// Pack enough blobs that two share a hex prefix, then confirm the shared prefix resolves to
 	// both (the caller reads more-than-one as ambiguous) while a longer prefix disambiguates.
-	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new());
+	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new()).with_precious_objects(false);
 	let objects: Vec<PackedObject<Sha256>> = (0..64u64)
 		.map(|seed| {
 			let data = incompressible(seed, 64);
@@ -2052,7 +2054,7 @@ async fn packed_history(
 
 #[tokio::test]
 async fn reachable_object_closure_bulk_adds_a_bitmapped_commit() {
-	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new());
+	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new()).with_precious_objects(false);
 	let (blob, tree, c1, c2) = packed_history(&store).await;
 	store
 		.write_reachability_bitmap(&[c1, c2])
@@ -2068,7 +2070,7 @@ async fn reachable_object_closure_bulk_adds_a_bitmapped_commit() {
 async fn reachable_object_closure_walks_down_to_a_bitmapped_ancestor() {
 	// Bitmap only c1; c2 is packed but unbitmapped, so the closure must walk c2 and then bulk-add the
 	// bitmapped c1's closure — the fill-in path.
-	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new());
+	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new()).with_precious_objects(false);
 	let (blob, tree, c1, c2) = packed_history(&store).await;
 	store
 		.write_reachability_bitmap(&[c1])
@@ -2083,7 +2085,7 @@ async fn reachable_object_closure_walks_down_to_a_bitmapped_ancestor() {
 #[tokio::test]
 async fn reachable_object_closure_without_a_bitmap_walks_the_graph() {
 	// No bitmap written: the closure is a plain walk and must still enumerate the whole history.
-	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new());
+	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new()).with_precious_objects(false);
 	let (blob, tree, c1, c2) = packed_history(&store).await;
 	assert!(!store.has_reachability_bitmap().await.unwrap());
 
@@ -2093,7 +2095,7 @@ async fn reachable_object_closure_without_a_bitmap_walks_the_graph() {
 
 #[tokio::test]
 async fn reachable_object_closure_strict_errors_but_lenient_skips_a_missing_tip() {
-	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new());
+	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new()).with_precious_objects(false);
 	let stranger = ObjectId::<Sha256>::compute(ObjectKind::Commit, b"absent");
 	// Lenient (the have side): an object the store lacks is skipped, leaving an empty closure.
 	assert!(
@@ -2117,7 +2119,7 @@ async fn a_bitmap_over_a_stale_midx_is_not_trusted() {
 	// A MIDX (and its checksum-matched bitmap) can outlive a pack it names if a pack is removed
 	// out-of-band. Object lookup treats such a MIDX as stale and scans packs directly; the bitmap
 	// bound to it must be distrusted the same way, so the pack builder falls back to the walk.
-	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new());
+	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new()).with_precious_objects(false);
 	let (_blob, _tree, c1, c2) = packed_history(&store).await;
 	store
 		.write_reachability_bitmap(&[c1, c2])
@@ -2151,7 +2153,7 @@ async fn a_bitmap_over_a_stale_midx_is_not_trusted() {
 async fn commit_reaches_any_is_commit_only() {
 	// The commit-only query resolves ancestry among commits and never reports a reachable tree or blob
 	// as a target (they are reachable objects, but not commits).
-	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new());
+	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new()).with_precious_objects(false);
 	let (blob, tree, c1, c2) = packed_history(&store).await;
 	store
 		.write_reachability_bitmap(&[c2])
@@ -2183,7 +2185,7 @@ async fn commit_reaches_any_is_commit_only() {
 async fn commit_reaches_any_walks_down_to_a_bitmapped_ancestor() {
 	// Bitmap only c1; c2 is packed but unbitmapped, so the query walks c2's parents to the bitmapped c1
 	// and tests it — the fill-in path.
-	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new());
+	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new()).with_precious_objects(false);
 	let (_blob, tree, c1, c2) = packed_history(&store).await;
 	store
 		.write_reachability_bitmap(&[c1])
@@ -2210,7 +2212,7 @@ async fn commit_reaches_any_through_a_bitmapped_parent_stays_commit_only() {
 	// membership path. A tree/blob target's position is set in c1's reachability bitmap (they are
 	// reachable objects), so without the commit-type filter this would wrongly report them reachable —
 	// this locks in that only commit targets match through a bitmapped parent.
-	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new());
+	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new()).with_precious_objects(false);
 	let (blob, tree, c1, c2) = packed_history(&store).await;
 	store
 		.write_reachability_bitmap(&[c1])
@@ -2239,7 +2241,7 @@ async fn commit_reaches_any_ignores_a_bitmap_over_a_midx_without_a_reverse_index
 	// pathological pair our own writer never produces — a bitmap bound (by checksum) to a *plain* MIDX
 	// that carries no `RIDX` — and confirm the membership query treats it as absent and walks, rather
 	// than trusting `commit_reachability` and pruning a bitmapped parent on an unresolvable target set.
-	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new());
+	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new()).with_precious_objects(false);
 	let sig = "A U Thor <a@x> 1700000000 +0000".to_owned();
 	let mk = |parents: Vec<ObjectId<Sha256>>, message: &str| Commit {
 		tree: ObjectId::<Sha256>::compute(ObjectKind::Blob, b"placeholder"),
@@ -2322,7 +2324,7 @@ async fn commit_reaches_any_ignores_a_bitmap_over_a_midx_without_a_reverse_index
 
 #[tokio::test]
 async fn commit_reaches_any_without_a_bitmap_walks() {
-	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new());
+	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new()).with_precious_objects(false);
 	let (_blob, _tree, c1, c2) = packed_history(&store).await;
 	assert!(!store.has_reachability_bitmap().await.unwrap());
 	assert!(
@@ -2350,7 +2352,7 @@ async fn commit_reaches_any_without_a_bitmap_walks() {
 /// it with the right bytes, so the object reads back once the write returns; a sound copy is kept.
 #[tokio::test]
 async fn writing_an_object_repairs_a_corrupt_copy_already_there() {
-	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new());
+	let store = ObjectStore::<_, Sha256>::new(MemoryFileStore::new()).with_precious_objects(false);
 	let id = ObjectId::<Sha256>::compute(ObjectKind::Blob, b"precious\n");
 	let path = loose_object_path(&id);
 	store

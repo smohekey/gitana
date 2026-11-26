@@ -40,9 +40,16 @@ const GEOMETRIC_FACTOR: u64 = 2;
 /// rolls only the small packs + loose into new ones, so `gc` stays cheap as history grows (use
 /// `gta repack` for a full consolidation). Finally the ref tips are bitmapped so later reachability
 /// queries (fetch negotiation, `rev-list`) can skip the history walk.
+///
+/// `None` when the repository's objects are precious (`extensions.preciousObjects`): nothing is
+/// pruned, repacked or bitmapped, as `git gc` changes nothing there. (`prune` and a repack on their
+/// own are refused in such a repository.)
 pub async fn gc<F: FileStore, W: WorkDirFs, H: HashAlgorithm>(
 	wt: &WorkTree<F, W, H>,
-) -> Result<(PruneReport, Option<RepackReport>, Option<BitmapReport>)> {
+) -> Result<Option<(PruneReport, Option<RepackReport>, Option<BitmapReport>)>> {
+	if wt.repository().objects().precious_objects() == Some(true) {
+		return Ok(None);
+	}
 	let prune = prune(wt).await?;
 	let repo = wt.repository();
 	let max_pack_size = repo.pack_size_limit().await?;
@@ -61,7 +68,7 @@ pub async fn gc<F: FileStore, W: WorkDirFs, H: HashAlgorithm>(
 	} else {
 		None
 	};
-	Ok((prune, repack, bitmap))
+	Ok(Some((prune, repack, bitmap)))
 }
 
 /// The commits the refs and `HEAD` point at — the tips worth bitmapping (git bitmaps ref tips).

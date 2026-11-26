@@ -1,10 +1,11 @@
 //! Runtime hash-kind dispatch: one repository value per compile-time `H`.
 
+use gitana_file_store::FileStore;
 use gitana_file_store_local::{DescriptorWorkDir, LocalFileStore, WorktreeFileStore};
 use gitana_object::{HashAlgorithm, Sha1, Sha256};
 use gitana_object_store::ObjectStore;
 use gitana_remote::{Origin, RemoteUrl, SshRemote};
-use gitana_repository::{Repository, detect_hash_kind};
+use gitana_repository::{Config, Repository, detect_hash_kind};
 use gitana_worktree::WorkTree;
 use wasip2::filesystem::types::Descriptor;
 
@@ -105,7 +106,7 @@ impl Inner {
 		store: WorktreeFileStore,
 		work: DescriptorWorkDir,
 	) -> Result<Held<H>, RepoError> {
-		let mut repo = Repository::new(ObjectStore::new(store));
+		let mut repo = Repository::new(told_precious_objects(store)?);
 		block_on(ops::install_effective_config(&mut repo))?;
 		Ok(Held::Worktree(WorkTree::new(repo, work, "")))
 	}
@@ -123,7 +124,7 @@ impl Inner {
 	/// include-expanded effective config, so config-consuming plumbing (e.g. `repack`'s
 	/// `pack.packSizeLimit`) honours included values.
 	fn plumbing_held<H: HashAlgorithm>(store: WorktreeFileStore) -> Result<Held<H>, RepoError> {
-		let mut repo = Repository::new(ObjectStore::new(store));
+		let mut repo = Repository::new(told_precious_objects(store)?);
 		block_on(ops::install_effective_config(&mut repo))?;
 		Ok(Held::Plumbing(repo))
 	}
@@ -154,7 +155,14 @@ impl Inner {
 	/// effective config. `init` is idempotent and may reopen an *existing* same-format repository whose
 	/// config already carries `[include]`/`includeIf`, so it installs too, matching `open`.
 	fn init_held<H: HashAlgorithm>(store: WorktreeFileStore) -> Result<Held<H>, RepoError> {
-		let mut repo = Repository::new(ObjectStore::new(store));
+		// A repository `init` is creating has no config yet, so isn't precious; one it reopens is read.
+		let objects =
+			if block_on(store.exists("config")).map_err(|error| ops::repo_error(error.into()))? {
+				told_precious_objects(store)?
+			} else {
+				ObjectStore::new(store).with_precious_objects(false)
+			};
+		let mut repo = Repository::new(objects);
 		block_on(ops::init_repo(&repo))?;
 		block_on(ops::install_effective_config(&mut repo))?;
 		Ok(Held::Plumbing(repo))
@@ -416,4 +424,15 @@ impl Inner {
 	pub(crate) fn sparse_reapply(&self) -> Result<SparseOutcome, RepoError> {
 		dispatch!(self, held => block_on(ops::sparse_reapply(held.worktree()?)))
 	}
+}
+
+/// An object store over `store`, told whether the repository's objects are precious
+/// (`extensions.preciousObjects`) from its validated `config`, so `repack` refuses where git would.
+fn told_precious_objects<H: HashAlgorithm>(
+	store: WorktreeFileStore,
+) -> Result<ObjectStore<WorktreeFileStore, H>, RepoError> {
+	let precious = block_on(Config::read(&store))
+		.map_err(ops::repo_error)?
+		.precious_objects;
+	Ok(ObjectStore::new(store).with_precious_objects(precious))
 }

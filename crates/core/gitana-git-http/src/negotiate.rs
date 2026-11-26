@@ -105,7 +105,7 @@ mod tests {
 	type Repo = Repository<MemoryFileStore, Sha256>;
 
 	async fn new_repo() -> Repo {
-		Repository::new(ObjectStore::new(MemoryFileStore::new()))
+		Repository::new(ObjectStore::new(MemoryFileStore::new()).with_precious_objects(false))
 	}
 
 	/// A commit with a distinct message so sibling roots do not collide into one oid.

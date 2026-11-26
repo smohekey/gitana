@@ -20,7 +20,7 @@ fn open_dir(path: impl AsRef<std::path::Path>) -> cap_std::fs::Dir {
 }
 
 fn mem_repo() -> Repository<MemoryFileStore, Sha256> {
-	Repository::new(ObjectStore::new(MemoryFileStore::new()))
+	Repository::new(ObjectStore::new(MemoryFileStore::new()).with_precious_objects(false))
 }
 
 #[tokio::test]
@@ -140,9 +140,10 @@ async fn rev_parse_treats_a_ref_directory_as_a_miss() {
 	let work = unique_tmp("revdir");
 	let git_dir = work.join(".git");
 	create_skeleton(&git_dir);
-	let repo = Repository::new(ObjectStore::<_, Sha256>::new(LocalFileStore::from_dir(
-		open_dir(&git_dir),
-	)));
+	let repo = Repository::new(
+		ObjectStore::<_, Sha256>::new(LocalFileStore::from_dir(open_dir(&git_dir)))
+			.with_precious_objects(false),
+	);
 	repo.init().await.unwrap();
 	let refs = repo.refs();
 
@@ -300,9 +301,10 @@ async fn git_accepts_an_engine_initialised_repo() {
 	let git_dir = work.join(".git");
 	create_skeleton(&git_dir);
 
-	let repo = Repository::new(ObjectStore::<_, Sha256>::new(LocalFileStore::from_dir(
-		open_dir(&git_dir),
-	)));
+	let repo = Repository::new(
+		ObjectStore::<_, Sha256>::new(LocalFileStore::from_dir(open_dir(&git_dir)))
+			.with_precious_objects(false),
+	);
 	repo.init().await.unwrap();
 
 	let work = work.to_str().unwrap();
@@ -332,9 +334,10 @@ async fn engine_commit_is_read_by_git() {
 	let git_dir = work.join(".git");
 	create_skeleton(&git_dir);
 
-	let repo = Repository::new(ObjectStore::<_, Sha256>::new(LocalFileStore::from_dir(
-		open_dir(&git_dir),
-	)));
+	let repo = Repository::new(
+		ObjectStore::<_, Sha256>::new(LocalFileStore::from_dir(open_dir(&git_dir)))
+			.with_precious_objects(false),
+	);
 	repo.init().await.unwrap();
 
 	let blob = repo.write_blob(b"hello\n").await.unwrap();
@@ -401,9 +404,10 @@ async fn git_reads_a_sha1_engine_initialised_repo_and_commit() {
 	let git_dir = work.join(".git");
 	create_skeleton(&git_dir);
 
-	let repo = Repository::new(ObjectStore::<_, Sha1>::new(LocalFileStore::from_dir(
-		open_dir(&git_dir),
-	)));
+	let repo = Repository::new(
+		ObjectStore::<_, Sha1>::new(LocalFileStore::from_dir(open_dir(&git_dir)))
+			.with_precious_objects(false),
+	);
 	repo.init().await.unwrap();
 
 	let blob = repo.write_blob(b"hello\n").await.unwrap();
@@ -479,9 +483,10 @@ async fn revisions_and_packed_refs_match_git() {
 	let work = unique_tmp("rev");
 	let git_dir = work.join(".git");
 	create_skeleton(&git_dir);
-	let repo = Repository::new(ObjectStore::<_, Sha256>::new(LocalFileStore::from_dir(
-		open_dir(&git_dir),
-	)));
+	let repo = Repository::new(
+		ObjectStore::<_, Sha256>::new(LocalFileStore::from_dir(open_dir(&git_dir)))
+			.with_precious_objects(false),
+	);
 	repo.init().await.unwrap();
 
 	let c1 = make_commit(&repo, b"a\n", 1_700_000_000).await;
@@ -602,9 +607,10 @@ async fn rev_list_excluding_matches_git() {
 	git_dated(&work, t + 7, &["commit", "-q", "--allow-empty", "-m", "c4"]);
 	git_dated(&work, t + 8, &["switch", "-q", "--orphan", "lone"]);
 	git_dated(&work, t + 8, &["commit", "-q", "--allow-empty", "-m", "o1"]);
-	let repo = Repository::new(ObjectStore::<_, Sha256>::new(LocalFileStore::from_dir(
-		open_dir(work.join(".git")),
-	)));
+	let repo = Repository::new(
+		ObjectStore::<_, Sha256>::new(LocalFileStore::from_dir(open_dir(work.join(".git"))))
+			.with_precious_objects(false),
+	);
 	for (include, exclude) in [
 		("main", "main~3"),
 		("main", "side~1"),
@@ -663,9 +669,10 @@ async fn rev_list_excluding_matches_git_with_a_commit_dated_before_its_parent() 
 	git_dated(&work, t + 30, &["switch", "-q", "b"]);
 	// Dated before its parent c2.
 	git_dated(&work, t + 5, &["commit", "-q", "--allow-empty", "-m", "c3"]);
-	let repo = Repository::new(ObjectStore::<_, Sha256>::new(LocalFileStore::from_dir(
-		open_dir(work.join(".git")),
-	)));
+	let repo = Repository::new(
+		ObjectStore::<_, Sha256>::new(LocalFileStore::from_dir(open_dir(work.join(".git"))))
+			.with_precious_objects(false),
+	);
 	let ours: Vec<String> = repo
 		.rev_list_excluding(
 			&[repo.rev_parse("a").await.unwrap()],
@@ -748,9 +755,10 @@ async fn rev_list_excluding_matches_git_on_random_histories() {
 	for seed in 1..=6u64 {
 		let work = unique_tmp("rev-excl-random");
 		random_history(&work, seed, 30, 4);
-		let repo = Repository::new(ObjectStore::<_, Sha256>::new(LocalFileStore::from_dir(
-			open_dir(work.join(".git")),
-		)));
+		let repo = Repository::new(
+			ObjectStore::<_, Sha256>::new(LocalFileStore::from_dir(open_dir(work.join(".git"))))
+				.with_precious_objects(false),
+		);
 		let mut state = seed;
 		for _ in 0..60 {
 			state = state
@@ -790,9 +798,10 @@ async fn reachable_among_matches_git_on_random_histories() {
 	for seed in 1..=4u64 {
 		let work = unique_tmp("reachable-random");
 		random_history(&work, seed, 30, 2);
-		let repo = Repository::new(ObjectStore::<_, Sha256>::new(LocalFileStore::from_dir(
-			open_dir(work.join(".git")),
-		)));
+		let repo = Repository::new(
+			ObjectStore::<_, Sha256>::new(LocalFileStore::from_dir(open_dir(work.join(".git"))))
+				.with_precious_objects(false),
+		);
 		let mut ids = Vec::new();
 		for n in 0..30 {
 			ids.push(repo.rev_parse(&format!("c{n}")).await.unwrap());
@@ -832,9 +841,10 @@ async fn reachable_among_stops_below_the_commits_asked_about() {
 	let work = unique_tmp("reachable-stop");
 	let git_dir = work.join(".git");
 	create_skeleton(&git_dir);
-	let repo = Repository::new(ObjectStore::<_, Sha256>::new(LocalFileStore::from_dir(
-		open_dir(&git_dir),
-	)));
+	let repo = Repository::new(
+		ObjectStore::<_, Sha256>::new(LocalFileStore::from_dir(open_dir(&git_dir)))
+			.with_precious_objects(false),
+	);
 	repo.init().await.unwrap();
 	let mut commits = Vec::new();
 	for n in 0..20 {
@@ -904,9 +914,10 @@ async fn rev_list_excluding_follows_an_excluded_chain_dated_backwards() {
 	}
 	commits.push(("b", t + 400, Some(commits.len() - 1)));
 	imported(&work, &commits);
-	let repo = Repository::new(ObjectStore::<_, Sha256>::new(LocalFileStore::from_dir(
-		open_dir(work.join(".git")),
-	)));
+	let repo = Repository::new(
+		ObjectStore::<_, Sha256>::new(LocalFileStore::from_dir(open_dir(work.join(".git"))))
+			.with_precious_objects(false),
+	);
 	let ours: Vec<String> = repo
 		.rev_list_excluding(
 			&[repo.rev_parse("a").await.unwrap()],
@@ -944,9 +955,10 @@ async fn reachable_among_looks_past_a_child_dated_before_its_parent() {
 			("tip", t + 1000, Some(1)),
 		],
 	);
-	let repo = Repository::new(ObjectStore::<_, Sha256>::new(LocalFileStore::from_dir(
-		open_dir(work.join(".git")),
-	)));
+	let repo = Repository::new(
+		ObjectStore::<_, Sha256>::new(LocalFileStore::from_dir(open_dir(work.join(".git"))))
+			.with_precious_objects(false),
+	);
 	let c = repo.rev_parse("c").await.unwrap();
 	let found = repo
 		.reachable_among(&[repo.rev_parse("tip").await.unwrap()], &[c])
@@ -974,9 +986,10 @@ async fn rev_list_excluding_excludes_through_commits_only_read() {
 		commits.push(("b", t + date, Some(commits.len() - 1)));
 	}
 	imported(&work, &commits);
-	let repo = Repository::new(ObjectStore::<_, Sha256>::new(LocalFileStore::from_dir(
-		open_dir(work.join(".git")),
-	)));
+	let repo = Repository::new(
+		ObjectStore::<_, Sha256>::new(LocalFileStore::from_dir(open_dir(work.join(".git"))))
+			.with_precious_objects(false),
+	);
 	let ours: Vec<String> = repo
 		.rev_list_excluding(
 			&[repo.rev_parse("a").await.unwrap()],
@@ -1013,9 +1026,10 @@ async fn reachable_among_finds_a_commit_queued_as_the_margin_ends() {
 	}
 	commits.push(("tip", t + 1000, Some(commits.len() - 1)));
 	imported(&work, &commits);
-	let repo = Repository::new(ObjectStore::<_, Sha256>::new(LocalFileStore::from_dir(
-		open_dir(work.join(".git")),
-	)));
+	let repo = Repository::new(
+		ObjectStore::<_, Sha256>::new(LocalFileStore::from_dir(open_dir(work.join(".git"))))
+			.with_precious_objects(false),
+	);
 	let w = repo.rev_parse("w").await.unwrap();
 	let found = repo
 		.reachable_among(&[repo.rev_parse("tip").await.unwrap()], &[w])
@@ -1050,9 +1064,10 @@ async fn reachable_among_names_the_first_tip_among_commits_of_one_date() {
 		commits.push(("c", t, Some(commits.len() - 1)));
 	}
 	imported(&work, &commits);
-	let repo = Repository::new(ObjectStore::<_, Sha256>::new(LocalFileStore::from_dir(
-		open_dir(work.join(".git")),
-	)));
+	let repo = Repository::new(
+		ObjectStore::<_, Sha256>::new(LocalFileStore::from_dir(open_dir(work.join(".git"))))
+			.with_precious_objects(false),
+	);
 	let mut chain = Vec::new();
 	for back in 0..12 {
 		chain.push(repo.rev_parse(&format!("c~{back}")).await.unwrap());
@@ -1107,9 +1122,10 @@ async fn a_ref_made_symbolic_over_its_packed_value_is_not_listed() {
 		0,
 		&["symbolic-ref", "refs/heads/alias", "refs/heads/main"],
 	);
-	let repo = Repository::new(ObjectStore::<_, Sha256>::new(LocalFileStore::from_dir(
-		open_dir(work.join(".git")),
-	)));
+	let repo = Repository::new(
+		ObjectStore::<_, Sha256>::new(LocalFileStore::from_dir(open_dir(work.join(".git"))))
+			.with_precious_objects(false),
+	);
 	let listed: Vec<String> = repo
 		.refs()
 		.list("refs/heads/")
@@ -1165,9 +1181,10 @@ async fn refs_with_names_git_rejects_are_not_listed() {
 		by_git,
 		["refs/heads/alias", "refs/heads/main", "refs/tags/kept"]
 	);
-	let repo = Repository::new(ObjectStore::<_, Sha256>::new(LocalFileStore::from_dir(
-		open_dir(git_dir),
-	)));
+	let repo = Repository::new(
+		ObjectStore::<_, Sha256>::new(LocalFileStore::from_dir(open_dir(git_dir)))
+			.with_precious_objects(false),
+	);
 	let listed: Vec<String> = repo
 		.refs()
 		.list("refs/")
@@ -1240,9 +1257,10 @@ async fn a_commit_s_tree_and_history_are_read_whatever_its_text_s_encoding() {
 		1_700_000_120,
 		&["commit", "-q", "--allow-empty", "-m", "three"],
 	);
-	let repo = Repository::new(ObjectStore::<_, Sha256>::new(LocalFileStore::from_dir(
-		open_dir(work.join(".git")),
-	)));
+	let repo = Repository::new(
+		ObjectStore::<_, Sha256>::new(LocalFileStore::from_dir(open_dir(work.join(".git"))))
+			.with_precious_objects(false),
+	);
 	let latin1 = repo.rev_parse("HEAD~1").await.unwrap();
 	let tree = git_dated(&work, 0, &["rev-parse", "HEAD~1^{tree}"]);
 	assert_eq!(
@@ -1308,9 +1326,10 @@ async fn an_update_along_a_chain_is_refused_once_head_leads_another_way() {
 		&["commit", "-q", "--allow-empty", "-m", "two"],
 	);
 	git_dated(&work, 0, &["branch", "other"]);
-	let repo = Repository::new(ObjectStore::<_, Sha256>::new(LocalFileStore::from_dir(
-		open_dir(work.join(".git")),
-	)));
+	let repo = Repository::new(
+		ObjectStore::<_, Sha256>::new(LocalFileStore::from_dir(open_dir(work.join(".git"))))
+			.with_precious_objects(false),
+	);
 	let chain = repo.refs().symbolic_chain("HEAD").await.unwrap();
 	assert_eq!(chain, ["HEAD", "refs/heads/main"]);
 	let one = repo.rev_parse("HEAD~1").await.unwrap();
@@ -1365,9 +1384,10 @@ async fn a_symbolic_ref_without_the_space_is_read_as_git_reads_it() {
 		git_dated(&work, 0, &["symbolic-ref", "HEAD"]).trim(),
 		"refs/heads/main"
 	);
-	let repo = Repository::new(ObjectStore::<_, Sha256>::new(LocalFileStore::from_dir(
-		open_dir(work.join(".git")),
-	)));
+	let repo = Repository::new(
+		ObjectStore::<_, Sha256>::new(LocalFileStore::from_dir(open_dir(work.join(".git"))))
+			.with_precious_objects(false),
+	);
 	assert_eq!(
 		repo.refs().read_symbolic("HEAD").await.unwrap().as_deref(),
 		Some("refs/heads/main")
@@ -1382,9 +1402,10 @@ async fn rev_list_excluding_stops_before_the_excluded_history() {
 	let work = unique_tmp("rev-excl-stop");
 	let git_dir = work.join(".git");
 	create_skeleton(&git_dir);
-	let repo = Repository::new(ObjectStore::<_, Sha256>::new(LocalFileStore::from_dir(
-		open_dir(&git_dir),
-	)));
+	let repo = Repository::new(
+		ObjectStore::<_, Sha256>::new(LocalFileStore::from_dir(open_dir(&git_dir)))
+			.with_precious_objects(false),
+	);
 	repo.init().await.unwrap();
 	let mut commits = Vec::new();
 	for n in 0..20 {
@@ -1411,9 +1432,10 @@ async fn logs_updates_of_follows_core_log_all_ref_updates() {
 	let work = unique_tmp("logs-updates");
 	let git_dir = work.join(".git");
 	create_skeleton(&git_dir);
-	let repo = Repository::new(ObjectStore::<_, Sha256>::new(LocalFileStore::from_dir(
-		open_dir(&git_dir),
-	)));
+	let repo = Repository::new(
+		ObjectStore::<_, Sha256>::new(LocalFileStore::from_dir(open_dir(&git_dir)))
+			.with_precious_objects(false),
+	);
 	repo.init().await.unwrap();
 	let logs = |name: &'static str| {
 		let repo = &repo;

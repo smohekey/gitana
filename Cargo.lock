@@ -2054,6 +2054,7 @@ dependencies = [
  "gitana-remote",
  "gitana-repository",
  "gitana-submodule",
+ "gitana-test-git",
  "gta-core",
  "gta-mcp",
  "serde_json",

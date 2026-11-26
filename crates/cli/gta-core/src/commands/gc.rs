@@ -20,7 +20,12 @@ impl WorkTreeCommand for Gc {
 		worktree: WorkTree<Backend, crate::WorkDir, H>,
 		_prefix: gitana_path::GitPath,
 	) -> Result<()> {
-		let (prune, repack, bitmap) = gitana_porcelain::gc(&worktree).await?;
+		let Some((prune, repack, bitmap)) = gitana_porcelain::gc(&worktree).await? else {
+			println!(
+				"Nothing pruned or repacked: this repository's objects are precious (extensions.preciousObjects)."
+			);
+			return Ok(());
+		};
 		println!("Pruned {} unreachable object(s).", prune.pruned);
 		match repack {
 			Some(report) => println!(

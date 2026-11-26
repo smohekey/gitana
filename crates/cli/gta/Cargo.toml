@@ -29,6 +29,7 @@ gitana-object-store = { workspace = true }
 gitana-repository = { workspace = true }
 gitana-remote.workspace = true
 gitana-submodule.workspace = true
+gitana-test-git.workspace = true
 gta-mcp = { workspace = true }
 serde_json.workspace = true
 sha2.workspace = true
