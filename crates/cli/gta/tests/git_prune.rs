@@ -4,7 +4,8 @@
 //! validates the repo after every prune.
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
+
+use gitana_test_git::git_command;
 
 #[test]
 fn prune_removes_a_dangling_object_and_git_stays_clean() {
@@ -216,6 +217,149 @@ fn prune_refuses_when_linked_worktrees_exist() {
 	std::fs::remove_dir_all(&work).ok();
 }
 
+/// In a repository whose `config` sets `extensions.preciousObjects` (honoured at format version 0 and
+/// 1), git deletes no object: `git prune` and `git repack -d` refuse, and `git gc` changes nothing. gta
+/// does the same: `prune` and `repack` refuse, and `gc` succeeds, saying why it did nothing. Every loose
+/// object and pack file is left byte for byte, an unreachable object included.
+#[test]
+fn precious_objects_are_kept_as_git_keeps_them() {
+	let mut cases = Vec::new();
+	// Version 0: a SHA-1 repository, as git makes one (its object format named: a machine's
+	// `init.defaultObjectFormat` doesn't reach this git, but the test's intent should be plain).
+	let v0 = unique_tmp("gta-precious-v0");
+	git(
+		v0.to_str().unwrap(),
+		&["init", "-q", "--object-format=sha1"],
+	);
+	cases.push(("0", v0));
+	// Version 1: a SHA-256 repository, as `gta init` makes one (format version 1 by necessity).
+	if git_supports_sha256() {
+		let v1 = unique_tmp("gta-precious-v1");
+		gta(v1.to_str().unwrap(), &["init"], b"");
+		cases.push(("1", v1));
+	}
+	for (version, work) in cases {
+		let w = work.to_str().unwrap();
+		git(w, &["config", "user.name", "T"]);
+		git(w, &["config", "user.email", "t@e"]);
+		write_add_commit(w, &work, "a.txt", "alpha", "one");
+		git(w, &["repack", "-q", "-d"]);
+		write_add_commit(w, &work, "b.txt", "beta", "two");
+		std::fs::write(work.join("dangling"), "precious unique 7\n").unwrap();
+		let dangling = git(w, &["hash-object", "-w", "dangling"]).trim().to_owned();
+		git(w, &["config", "core.repositoryformatversion", version]);
+		git(w, &["config", "extensions.preciousObjects", "true"]);
+		let before = object_files(&work);
+		assert!(
+			before.keys().any(|path| path.starts_with("pack/")) && has_loose_objects(&work),
+			"v{version}: the repository has both packs and loose objects"
+		);
+
+		assert!(!git_ok(w, &["prune"]), "v{version}: git refuses to prune");
+		assert!(
+			!git_ok(w, &["repack", "-d"]),
+			"v{version}: git refuses to delete packs"
+		);
+		assert!(git_ok(w, &["gc"]), "v{version}: git gc succeeds");
+		assert_eq!(
+			object_files(&work),
+			before,
+			"v{version}: git deleted nothing"
+		);
+
+		for (args, refusal) in [
+			(
+				&["prune"][..],
+				"cannot prune in a precious-objects repository",
+			),
+			(
+				&["repack"][..],
+				"cannot repack in a precious-objects repository",
+			),
+			(
+				&["repack", "--geometric"][..],
+				"cannot repack in a precious-objects repository",
+			),
+		] {
+			let out = gta_output(w, args);
+			let stderr = String::from_utf8_lossy(&out.stderr);
+			assert!(
+				!out.status.success() && stderr.contains(refusal),
+				"v{version}: gta {args:?}: exit {:?}, stderr {stderr:?}",
+				out.status.code()
+			);
+		}
+		let gc = gta(w, &["gc"], b"");
+		assert!(
+			gc.contains("Nothing pruned or repacked"),
+			"v{version}: gta gc said {gc:?}"
+		);
+
+		assert_eq!(
+			object_files(&work),
+			before,
+			"v{version}: gta deleted nothing"
+		);
+		assert!(
+			git_ok(w, &["cat-file", "-e", &dangling]),
+			"v{version}: the unreachable object is kept"
+		);
+		assert!(
+			git_ok(w, &["fsck", "--no-dangling"]),
+			"v{version}: git fsck is clean"
+		);
+		std::fs::remove_dir_all(&work).ok();
+	}
+}
+
+/// gta reads whether a repository's objects are precious from its config the way it reads the format,
+/// following a `.git/config` symlinked outside the git directory (a layout gta supports). So `prune`,
+/// `repack` and `gc` work there, and once that config sets `preciousObjects` they refuse.
+#[cfg(unix)]
+#[test]
+fn a_symlinked_config_is_read_for_precious_objects() {
+	let base = unique_tmp("gta-precious-symlink");
+	let work = base.join("repo");
+	let w = work.to_str().unwrap();
+	git(
+		base.to_str().unwrap(),
+		&["init", "-q", "--object-format=sha1", "repo"],
+	);
+	git(w, &["config", "user.name", "T"]);
+	git(w, &["config", "user.email", "t@e"]);
+	write_add_commit(w, &work, "a.txt", "alpha", "one");
+	let outside = base.join("outside-config");
+	std::fs::rename(work.join(".git/config"), &outside).unwrap();
+	std::os::unix::fs::symlink("../../outside-config", work.join(".git/config")).unwrap();
+	assert!(git_ok(w, &["status"]), "git reads the symlinked config");
+
+	for args in [&["prune"][..], &["repack"], &["gc"]] {
+		let out = gta_output(w, args);
+		assert!(
+			out.status.success(),
+			"gta {args:?}: {}",
+			String::from_utf8_lossy(&out.stderr)
+		);
+	}
+
+	git(w, &["config", "extensions.preciousObjects", "true"]);
+	assert!(
+		std::fs::read_to_string(&outside)
+			.unwrap()
+			.contains("preciousObjects"),
+		"the setting landed in the file the symlink points at"
+	);
+	let out = gta_output(w, &["prune"]);
+	assert!(
+		!out.status.success()
+			&& String::from_utf8_lossy(&out.stderr)
+				.contains("cannot prune in a precious-objects repository"),
+		"gta prune: {}",
+		String::from_utf8_lossy(&out.stderr)
+	);
+	std::fs::remove_dir_all(&base).ok();
+}
+
 #[test]
 fn gc_repacks_and_prunes() {
 	if !git_supports_sha256() {
@@ -396,6 +540,42 @@ fn gta(dir: &str, args: &[&str], stdin: &[u8]) -> String {
 	String::from_utf8(out.stdout).expect("gta stdout utf8")
 }
 
+/// Run `gta` with `args` in `dir`, whatever its exit status.
+fn gta_output(dir: &str, args: &[&str]) -> std::process::Output {
+	assert_cmd::Command::cargo_bin("gta")
+		.unwrap()
+		.args(["-C", dir])
+		.args(args)
+		.output()
+		.expect("run gta")
+}
+
+/// Every loose object and pack file (`.pack`, `.idx`) under `.git/objects`, with its bytes: the files
+/// that hold objects. Derived files git may add (a commit-graph, `info/packs`) aren't included.
+fn object_files(work: &Path) -> std::collections::BTreeMap<String, Vec<u8>> {
+	let objects = work.join(".git/objects");
+	let mut found = std::collections::BTreeMap::new();
+	for entry in std::fs::read_dir(&objects).unwrap().flatten() {
+		let name = entry.file_name().to_string_lossy().into_owned();
+		let holds_objects =
+			name == "pack" || (name.len() == 2 && name.bytes().all(|b| b.is_ascii_hexdigit()));
+		if !holds_objects || !entry.path().is_dir() {
+			continue;
+		}
+		for file in std::fs::read_dir(entry.path()).unwrap().flatten() {
+			let file_name = file.file_name().to_string_lossy().into_owned();
+			if name == "pack" && !(file_name.ends_with(".pack") || file_name.ends_with(".idx")) {
+				continue;
+			}
+			found.insert(
+				format!("{name}/{file_name}"),
+				std::fs::read(file.path()).unwrap(),
+			);
+		}
+	}
+	found
+}
+
 fn gta_ok(dir: &str, args: &[&str]) -> bool {
 	assert_cmd::Command::cargo_bin("gta")
 		.unwrap()
@@ -410,7 +590,7 @@ fn gta_ok(dir: &str, args: &[&str]) -> bool {
 fn git(dir: &str, args: &[&str]) -> String {
 	let mut full = vec!["-C", dir];
 	full.extend_from_slice(args);
-	let out = Command::new("git").args(&full).output().expect("run git");
+	let out = git_command().args(&full).output().expect("run git");
 	assert!(
 		out.status.success(),
 		"git {args:?} failed: {}",
@@ -422,7 +602,7 @@ fn git(dir: &str, args: &[&str]) -> String {
 fn git_id(dir: &str, args: &[&str]) -> String {
 	let mut full = vec!["-C", dir, "-c", "user.name=T", "-c", "user.email=t@e"];
 	full.extend_from_slice(args);
-	let out = Command::new("git").args(&full).output().expect("run git");
+	let out = git_command().args(&full).output().expect("run git");
 	assert!(
 		out.status.success(),
 		"git {args:?} failed: {}",
@@ -434,7 +614,7 @@ fn git_id(dir: &str, args: &[&str]) -> String {
 fn git_ok(dir: &str, args: &[&str]) -> bool {
 	let mut full = vec!["-C", dir];
 	full.extend_from_slice(args);
-	Command::new("git")
+	git_command()
 		.args(&full)
 		.output()
 		.expect("run git")
@@ -457,7 +637,7 @@ fn git_supports_sha256() -> bool {
 	static SUPPORTED: OnceLock<bool> = OnceLock::new();
 	*SUPPORTED.get_or_init(|| {
 		let probe = unique_tmp("probe-prune");
-		let ok = Command::new("git")
+		let ok = git_command()
 			.args(["init", "--object-format=sha256", probe.to_str().unwrap()])
 			.output()
 			.map(|o| o.status.success())

@@ -177,9 +177,10 @@ pub(crate) mod test_support {
 		let dir = tempfile::TempDir::new().unwrap();
 		let git_dir = dir.path().join(".git");
 		std::fs::create_dir_all(&git_dir).unwrap();
-		let repo = Repository::new(ObjectStore::<_, Sha256>::new(LocalFileStore::from_dir(
-			open_dir(&git_dir),
-		)));
+		let repo = Repository::new(
+			ObjectStore::<_, Sha256>::new(LocalFileStore::from_dir(open_dir(&git_dir)))
+				.with_precious_objects(false),
+		);
 		repo.init().await.unwrap();
 		let wt = WorkTree::new(repo, CapWorkDir::from_dir(open_dir(dir.path())), git_dir);
 		(dir, wt)

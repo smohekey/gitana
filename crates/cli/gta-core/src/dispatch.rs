@@ -24,6 +24,16 @@ use crate::{Backend, RepositoryLayoutIdentity, RetainedCommandDirectory, WorkDir
 /// Read the object format through a common-directory capability that has already been identity
 /// checked. The path is retained only for diagnostics and supported config-symlink resolution.
 pub(crate) async fn detect_algorithm_at(common: &Dir, common_dir: &Path) -> Result<HashKind> {
+	hash_kind_of(&repository_config_at(common, common_dir).await?)
+}
+
+/// Read and check the repository's local `config` (the shared repository-format check,
+/// `Config::parse`) through a common-directory capability that has already been identity checked,
+/// following a supported config symlink. Read once per command, under the setup lease.
+pub(crate) async fn repository_config_at(
+	common: &Dir,
+	common_dir: &Path,
+) -> Result<gitana_repository::Config> {
 	let config_path = common_dir.join("config");
 	let common = common
 		.try_clone()
@@ -33,16 +43,12 @@ pub(crate) async fn detect_algorithm_at(common: &Dir, common_dir: &Path) -> Resu
 		.ok_or_else(|| anyhow!("reading {}: file not found", config_path.display()))?;
 	let text = std::str::from_utf8(&bytes)
 		.map_err(|error| anyhow!("reading {}: {error}", config_path.display()))?;
-	detect_algorithm_text(text)
+	Ok(gitana_repository::Config::parse(text)?)
 }
 
-/// The repository's hash algorithm, once its config passes the shared repository-format check
-/// (`Config::parse`), which refuses a format gitana can't read or write correctly.
-fn detect_algorithm_text(text: &str) -> Result<HashKind> {
-	match gitana_repository::Config::parse(text)?
-		.object_format
-		.as_str()
-	{
+/// The repository's hash algorithm, from a config that passed the shared repository-format check.
+fn hash_kind_of(config: &gitana_repository::Config) -> Result<HashKind> {
+	match config.object_format.as_str() {
 		"sha256" => Ok(HashKind::Sha256),
 		"sha1" => Ok(HashKind::Sha1),
 		other => bail!("unsupported object format: {other}"),
@@ -157,10 +163,13 @@ async fn on_discovered_repo<C: RepoCommand>(
 		repo::ensure_no_pending_deinit_at(&found, &common, &git)?;
 	}
 	let retain_config_lease = !matches!(access, ConfigAccess::SetupOnly);
-	match detect_algorithm_at(&common, &found.common_dir).await? {
+	let config = repository_config_at(&common, &found.common_dir).await?;
+	let precious = config.precious_objects;
+	match hash_kind_of(&config)? {
 		HashKind::Sha1 => {
 			let repository =
-				open_for_config_command::<Sha1>(&found, &setup, retain_config_lease, common, git).await?;
+				open_for_config_command::<Sha1>(&found, &setup, retain_config_lease, common, git, precious)
+					.await?;
 			if command.reads_diff_settings() {
 				refuse_bad_diff_settings(&repository).await?;
 			}
@@ -172,8 +181,15 @@ async fn on_discovered_repo<C: RepoCommand>(
 			.await
 		}
 		HashKind::Sha256 => {
-			let repository =
-				open_for_config_command::<Sha256>(&found, &setup, retain_config_lease, common, git).await?;
+			let repository = open_for_config_command::<Sha256>(
+				&found,
+				&setup,
+				retain_config_lease,
+				common,
+				git,
+				precious,
+			)
+			.await?;
 			if command.reads_diff_settings() {
 				refuse_bad_diff_settings(&repository).await?;
 			}
@@ -274,7 +290,9 @@ async fn on_discovered_worktree<C: WorkTreeCommand>(
 	let work = WorkDir::from_dir(work);
 	let retain_config_lease = !matches!(access, ConfigAccess::SetupOnly);
 	let result = async {
-		match detect_algorithm_at(&common, &found.common_dir).await? {
+		let config = repository_config_at(&common, &found.common_dir).await?;
+		let precious = config.precious_objects;
+		match hash_kind_of(&config)? {
 			HashKind::Sha1 => {
 				let wt = WorkTree::new_located(
 					open_for_worktree_config_command::<Sha1>(
@@ -283,6 +301,7 @@ async fn on_discovered_worktree<C: WorkTreeCommand>(
 						retain_config_lease,
 						common,
 						git,
+						precious,
 					)
 					.await?,
 					work,
@@ -308,6 +327,7 @@ async fn on_discovered_worktree<C: WorkTreeCommand>(
 						retain_config_lease,
 						common,
 						git,
+						precious,
 					)
 					.await?,
 					work,
@@ -356,19 +376,17 @@ async fn open_for_config_command<H: HashAlgorithm>(
 	retain_config_lease: bool,
 	common: Dir,
 	git: Dir,
+	precious_objects: bool,
 ) -> Result<Repository<Backend, H>> {
-	if retain_config_lease {
-		repo::open_generic_from_dirs_with_worker_lease::<H>(
-			common,
-			git,
-			&found.git_dir,
-			&found.common_dir,
-			setup.clone(),
-		)
-		.await
-	} else {
-		repo::open_generic_from_dirs::<H>(common, git, &found.git_dir, &found.common_dir).await
-	}
+	repo::open_generic_from_dirs_for_command::<H>(
+		common,
+		git,
+		&found.git_dir,
+		&found.common_dir,
+		retain_config_lease.then(|| setup.clone()),
+		precious_objects,
+	)
+	.await
 }
 
 async fn open_for_worktree_config_command<H: HashAlgorithm>(
@@ -377,19 +395,17 @@ async fn open_for_worktree_config_command<H: HashAlgorithm>(
 	retain_config_lease: bool,
 	common: cap_std::fs::Dir,
 	git: cap_std::fs::Dir,
+	precious_objects: bool,
 ) -> Result<Repository<Backend, H>> {
-	if retain_config_lease {
-		repo::open_generic_from_dirs_with_worker_lease::<H>(
-			common,
-			git,
-			&found.git_dir,
-			&found.common_dir,
-			setup.clone(),
-		)
-		.await
-	} else {
-		repo::open_generic_from_dirs::<H>(common, git, &found.git_dir, &found.common_dir).await
-	}
+	repo::open_generic_from_dirs_for_command::<H>(
+		common,
+		git,
+		&found.git_dir,
+		&found.common_dir,
+		retain_config_lease.then(|| setup.clone()),
+		precious_objects,
+	)
+	.await
 }
 
 /// A command that operates on a single object named by a revision `spec`, written once

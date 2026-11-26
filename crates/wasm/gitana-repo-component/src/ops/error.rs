@@ -47,6 +47,8 @@ fn object_store_error(error: ObjectStoreError) -> RepoError {
 		missing_index @ ObjectStoreError::MissingPackIndex { .. } => {
 			RepoError::Backend(missing_index.to_string())
 		}
+		// The repository's own config forbids the deletion the operation needs.
+		ObjectStoreError::PreciousObjects(message) => RepoError::UnsupportedFormat(message),
 		ObjectStoreError::Object(error) => RepoError::Invalid(error.to_string()),
 		ObjectStoreError::FileStore(error) => file_store_error(error),
 	}

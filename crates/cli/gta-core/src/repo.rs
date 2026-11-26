@@ -1053,7 +1053,7 @@ pub(crate) async fn open_generic_from_dirs<H: HashAlgorithm>(
 	git_dir: &Path,
 	common_dir: &Path,
 ) -> Result<Repository<Backend, H>> {
-	open_generic_from_dirs_inner(common, git, git_dir, common_dir, None).await
+	open_generic_from_dirs_inner(common, git, git_dir, common_dir, None, None).await
 }
 
 /// Open a capability-pinned repository whose detached workers retain config serialization.
@@ -1065,7 +1065,31 @@ pub(crate) async fn open_generic_from_dirs_with_worker_lease<H: HashAlgorithm>(
 	lease: SubmoduleMutationLease,
 ) -> Result<Repository<Backend, H>> {
 	let keepalive: Arc<dyn Send + Sync> = Arc::new(lease);
-	open_generic_from_dirs_inner(common, git, git_dir, common_dir, Some(keepalive)).await
+	open_generic_from_dirs_inner(common, git, git_dir, common_dir, Some(keepalive), None).await
+}
+
+/// Open a capability-pinned repository for a command, optionally retaining config serialization in its
+/// workers (`lease`), with its object store told whether the repository's objects are precious
+/// (`extensions.preciousObjects`, from the config the caller validated under the setup lease), so
+/// pruning and repacking refuse where git would. A store that isn't told refuses them anyway.
+pub(crate) async fn open_generic_from_dirs_for_command<H: HashAlgorithm>(
+	common: Dir,
+	git: Dir,
+	git_dir: &Path,
+	common_dir: &Path,
+	lease: Option<SubmoduleMutationLease>,
+	precious_objects: bool,
+) -> Result<Repository<Backend, H>> {
+	let keepalive = lease.map(|lease| -> Arc<dyn Send + Sync> { Arc::new(lease) });
+	open_generic_from_dirs_inner(
+		common,
+		git,
+		git_dir,
+		common_dir,
+		keepalive,
+		Some(precious_objects),
+	)
+	.await
 }
 
 async fn open_generic_inner<H: HashAlgorithm>(
@@ -1079,7 +1103,7 @@ async fn open_generic_inner<H: HashAlgorithm>(
 		.map_err(|error| anyhow!("opening {}: {error}", common_dir.display()))?;
 	let git = Dir::open_ambient_dir(git_dir, ambient_authority())
 		.map_err(|error| anyhow!("opening {}: {error}", git_dir.display()))?;
-	open_generic_from_dirs_inner(common, git, git_dir, common_dir, worker_keepalive).await
+	open_generic_from_dirs_inner(common, git, git_dir, common_dir, worker_keepalive, None).await
 }
 
 async fn open_generic_from_dirs_inner<H: HashAlgorithm>(
@@ -1088,6 +1112,7 @@ async fn open_generic_from_dirs_inner<H: HashAlgorithm>(
 	git_dir: &Path,
 	common_dir: &Path,
 	worker_keepalive: Option<Arc<dyn Send + Sync>>,
+	precious: Option<bool>,
 ) -> Result<Repository<Backend, H>> {
 	let config_common = common
 		.try_clone()
@@ -1101,7 +1126,12 @@ async fn open_generic_from_dirs_inner<H: HashAlgorithm>(
 		Some(keepalive) => WorktreeFileStore::new_with_worker_keepalive(common, git, keepalive),
 		None => WorktreeFileStore::new(common, git),
 	};
-	let mut repo = Repository::new(ObjectStore::new(store));
+	let objects = ObjectStore::new(store);
+	let objects = match precious {
+		Some(precious) => objects.with_precious_objects(precious),
+		None => objects,
+	};
+	let mut repo = Repository::new(objects);
 	// The effective config includes this worktree's `config.worktree` layer when
 	// `extensions.worktreeConfig` is set, matching git's precedence (system < global < local <
 	// config.worktree). `for_worktree_at` degrades to the common config when the extension is off or
